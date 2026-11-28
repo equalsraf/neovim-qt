@@ -94,6 +94,11 @@ public:
 	bool renderFontAttr() const;
 	void setRenderFontAttr(bool);
 
+	/// Box drawing, block elements, powerline symbols, sextants and one eighth block
+	/// corners are drawn in code instead of from the font, so they join without seams.
+	/// On by default.
+	void setRenderBuiltinGlyphs(bool value) noexcept;
+
 signals:
 	void shellFontChanged();
 	void fontError(const QString& msg);
@@ -192,6 +197,8 @@ private:
 	void paintStrikeThrough(QPainter& p, const Cell& cell, QRect cellRect) noexcept;
 	void paintBackgroundClearCell(QPainter& p, const Cell& cell, QRect cellRect, bool isCursorCell) noexcept;
 	void paintForegroundCellText(QPainter& p, const Cell& cell, QRect cellRect, bool isCursorCell) noexcept;
+	bool isBuiltinGlyph(char32_t ch) const noexcept;
+	void paintCellText(QPainter& p, QRect cellRect, QPoint pos, const QString& text) noexcept;
 
 	void paintForegroundTextBlock(
 		QPainter& p,
@@ -213,6 +220,8 @@ private:
 	int m_lineSpace{ 0 };
 	bool m_isLigatureModeEnabled{ false };
 	bool m_renderFontAttr{ true };
+	bool m_renderBuiltinGlyphs{ true };
+	qreal m_glyphLineWidth{ 1 };
 
 	Background m_background{ Background::Dark };
 };
