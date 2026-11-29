@@ -296,6 +296,12 @@ function! s:GuiRenderFontAttr(enable) abort
 endfunction
 command! -nargs=1 GuiRenderFontAttr call s:GuiRenderFontAttr(<args>)
 
+" Enable/Disable drawing box drawing, block, sextant and powerline glyphs instead of the font's
+function! s:GuiRenderBuiltinGlyphs(enable) abort
+	call s:notify_all_uis('Gui', 'Option', 'RenderBuiltinGlyphs', a:enable)
+endfunction
+command! -nargs=1 GuiRenderBuiltinGlyphs call s:GuiRenderBuiltinGlyphs(<args>)
+
 " Set window transparency, forwards to Qt setWindowOpacity
 function! s:GuiWindowOpacityCommand(value) abort
   call s:notify_all_uis('Gui', 'WindowOpacity', a:value)

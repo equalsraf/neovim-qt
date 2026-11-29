@@ -73,6 +73,11 @@ GuiLinespace	When called with no arguments this command displays the
 GuiRenderFontAttr	Enable or disable Rendering of GUI font attributes. Turning
 			this off disables rendering of italic or bold text.
 
+								*GuiRenderBuiltinGlyphs*
+GuiRenderBuiltinGlyphs	Enable or disable drawing box drawing, block, sextant
+			and powerline glyphs instead of using the font's:
+			U+2500-259F, U+E0B0-E0BF, U+1FB00-1FB3B, U+1FB7C-1FB7F.
+
 								*GuiScrollBar*
 GuiScrollBar	Enable or disable the external GUI scrollbar
 

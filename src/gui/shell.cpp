@@ -1034,6 +1034,9 @@ void Shell::handleExtGuiOption(const QString& name, const QVariant& value)
 	else if (name == "RenderFontAttr") {
 		setRenderFontAttr(value.toBool());
 	}
+	else if (name == "RenderBuiltinGlyphs") {
+		setRenderBuiltinGlyphs(value.toBool());
+	}
 	else {
 		// Uncomment for writing new event handling code.
 		// qDebug() << "Unknown GUI Option" << name << value;

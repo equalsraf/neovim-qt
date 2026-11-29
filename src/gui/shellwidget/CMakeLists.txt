@@ -15,6 +15,7 @@ if (WIN32 AND USE_STATIC_QT)
 endif ()
 
 set(SOURCES
+	builtin_glyphs.cpp
 	cell.cpp
 	cursor.cpp
 	highlight.cpp

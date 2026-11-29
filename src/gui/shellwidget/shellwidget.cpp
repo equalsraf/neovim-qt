@@ -7,6 +7,8 @@
 #include <QTextLayout>
 #include <QtMath>
 
+#include "builtin_glyphs.h"
+
 constexpr int c_qtWeightMin{ 1 };
 constexpr int c_qtWeightMax{ 1000 };
 
@@ -118,6 +120,8 @@ void ShellWidget::setCellSize()
 	m_ascent = fm.ascent();
 	m_cellSize =
 		QSize(fm.horizontalAdvance('W'), qMax(fm.lineSpacing(), fm.height()) + m_lineSpace);
+	// Builtin glyph line width: the font's underline thickness, as in Ghostty
+	m_glyphLineWidth = QFontMetricsF(font()).lineWidth();
 	setSizeIncrement(m_cellSize);
 }
 QSize ShellWidget::cellSize() const
@@ -136,6 +140,14 @@ void ShellWidget::setRenderFontAttr(bool value)
 		m_renderFontAttr = value;
 		update();
 		emit renderFontAttrChanged(m_renderFontAttr);
+	}
+}
+
+void ShellWidget::setRenderBuiltinGlyphs(bool value) noexcept
+{
+	if (value != m_renderBuiltinGlyphs) {
+		m_renderBuiltinGlyphs = value;
+		update();
 	}
 }
 
@@ -195,7 +207,32 @@ void ShellWidget::paintNeovimCursorBackground(QPainter& p, QRect cellRect) noexc
 		return;
 	}
 
-	p.fillRect(cursorRect, cursorBackgroundColor);
+	FillRectDevicePixels(p, cursorRect, cursorBackgroundColor);
+}
+
+bool ShellWidget::isBuiltinGlyph(char32_t ch) const noexcept
+{
+	return m_renderBuiltinGlyphs && IsBuiltinGlyph(ch);
+}
+
+// QPainter::drawText(), or PaintBuiltinGlyph() in the pen's color
+void ShellWidget::paintCellText(
+	QPainter& p, QRect cellRect, QPoint pos, const QString& text) noexcept
+{
+	// Builtin glyphs are single code points, the sextants outside the BMP
+	char32_t ch{ 0 };
+	if (text.size() == 1) {
+		ch = text.at(0).unicode();
+	}
+	else if (text.size() == 2 && text.at(0).isHighSurrogate() && text.at(1).isLowSurrogate()) {
+		ch = QChar::surrogateToUcs4(text.at(0), text.at(1));
+	}
+	if (isBuiltinGlyph(ch)
+		&& PaintBuiltinGlyph(p, cellRect, ch, p.pen().color(), m_glyphLineWidth)) {
+		return;
+	}
+
+	p.drawText(pos, text);
 }
 
 void ShellWidget::paintNeovimCursorForeground(
@@ -228,7 +265,7 @@ void ShellWidget::paintNeovimCursorForeground(
 	p.setClipRect(cursorRect) ;
 
 	p.setPen(cursorForegroundColor);
-	p.drawText(pos, character);
+	paintCellText(p, cellRect, pos, character);
 
 	p.setClipRegion(oldClippingRegion);
 	p.setClipping(oldClippingSetting);
@@ -336,7 +373,7 @@ void ShellWidget::paintBackgroundClearCell(
 		bgColor = (cell.IsReverse()) ? foreground() : background();
 	}
 
-	p.fillRect(cellRect, bgColor);
+	FillRectDevicePixels(p, cellRect, bgColor);
 
 	if (isCursorCell) {
 		paintNeovimCursorBackground(p, cellRect);
@@ -434,7 +471,18 @@ void ShellWidget::paintForegroundCellText(
 	const char32_t character{ cell.GetCharacter() };
 	const QString text{ QString::fromUcs4(&character, 1) };
 
-	p.drawText(pos, text);
+	// Under a focused cursor, paint the cell's colors only outside it, so antialiased
+	// edges and shades don't mix with the cursor's colors painted next
+	const bool clipCursor{ isCursorCell && hasFocus() };
+	if (clipCursor) {
+		p.save();
+		p.setClipRegion(
+			QRegion{ rect() }.subtracted(getNeovimCursorRect(cellRect)), Qt::IntersectClip);
+	}
+	paintCellText(p, cellRect, pos, text);
+	if (clipCursor) {
+		p.restore();
+	}
 
 	if (isCursorCell) {
 		paintNeovimCursorForeground(p, cellRect, pos, text);
@@ -694,6 +742,19 @@ void ShellWidget::paintRectLigatures(QPainter& p, const QRect rect) noexcept
 			const int chars{ firstCell.IsDoubleWidth() ? 2 : 1 };
 			const QRect firstCellRect{ absoluteShellRect(i, j, 1, chars) };
 
+			// Builtin glyphs are painted cell by cell, outside of text blocks
+			if (isBuiltinGlyph(firstCell.GetCharacter())) {
+				const bool isCursorVisibleAtCell{ m_cursor.IsVisible()
+					&& m_cursor_pos == QPoint{ j, i } };
+				paintBackgroundClearCell(p, firstCell, firstCellRect, isCursorVisibleAtCell);
+				paintForegroundCellText(p, firstCell, firstCellRect, isCursorVisibleAtCell);
+				paintUnderline(p, firstCell, firstCellRect);
+				paintUndercurl(p, firstCell, firstCellRect);
+				paintStrikeThrough(p, firstCell, firstCellRect);
+				j += chars - 1;
+				continue;
+			}
+
 			QString blockText;
 			int blockCursorPos{ -1 };
 
@@ -701,7 +762,8 @@ void ShellWidget::paintRectLigatures(QPainter& p, const QRect rect) noexcept
 			{
 				const Cell& checkCell{ m_contents.constValue(i, j) };
 
-				if (!firstCell.IsStyleEquivalent(checkCell)) {
+				if (!firstCell.IsStyleEquivalent(checkCell)
+					|| isBuiltinGlyph(checkCell.GetCharacter())) {
 					j--;
 					break;
 				}
@@ -728,7 +790,11 @@ void ShellWidget::paintRectLigatures(QPainter& p, const QRect rect) noexcept
 			QRect blockRect{ firstCellRect.topLeft(), lastCellRect.bottomRight() };
 
 			paintBackgroundClearCell(p, firstCell, blockRect, false);
-			paintForegroundTextBlock(p, firstCell, blockRect, blockText, blockCursorPos);
+			// Runs of spaces paint no foreground: skip laying them out, unless the cursor is there
+			const bool isBlank{ blockText.count(QLatin1Char{ ' ' }) == blockText.size() };
+			if (!isBlank || blockCursorPos >= 0) {
+				paintForegroundTextBlock(p, firstCell, blockRect, blockText, blockCursorPos);
+			}
 			paintUnderline(p, firstCell, blockRect);
 			paintUndercurl(p, firstCell, blockRect);
 			paintStrikeThrough(p, firstCell, blockRect);
